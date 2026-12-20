@@ -365,6 +365,7 @@ export default function NewsFeed({ data }: NewsFeedProps) {
   }));
   const hasActiveFilters =
     selectedCategoryIds.length > 0 || selectedSubCategoryIds.length > 0;
+  const hasAnyActiveFilter = hasActiveFilters || aiAnalysedOnly;
 
   // If a selected category ever becomes disabled, drop it from the selection.
   useEffect(() => {
@@ -544,7 +545,9 @@ export default function NewsFeed({ data }: NewsFeedProps) {
         <div>
           <h1 className="text-lg font-semibold text-[var(--color-primary)] mb-1">News Engine</h1>
           <p className="font-mono text-xs text-[var(--color-secondary)]">
-            {visibleArticles.length} article{visibleArticles.length === 1 ? '' : 's'}
+            {hasAnyActiveFilter
+              ? `Showing ${visibleArticles.length} of ${articles.length}`
+              : `${visibleArticles.length} article${visibleArticles.length === 1 ? '' : 's'}`}
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
