@@ -339,24 +339,24 @@ function DetailPanel({ asset }: { asset: AssetWithSnapshot }) {
           {asset.symbol}
         </span>
       </div>
-      <div className="grid grid-cols-3 gap-6 mb-3">
-        <div>
+      <div className="flex items-start justify-between gap-4 mb-3">
+        <div className="min-w-0">
           <span className="block font-mono text-xs uppercase tracking-widest text-[var(--color-secondary)]/70">
             PRICE
           </span>
-          <span className="font-mono text-2xl font-semibold text-[var(--color-primary)]">
+          <span className="block font-mono text-2xl font-semibold text-[var(--color-primary)] whitespace-nowrap">
             {asset.latest ? formatPrice(asset.latest.price) : 'n/a'}
           </span>
-        </div>
-        <div>
-          <span className="block font-mono text-xs uppercase tracking-widest text-[var(--color-secondary)]/70">
-            CHANGE
+          <span className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-0">
+            <span className="font-mono text-xs uppercase tracking-widest text-[var(--color-secondary)]/70">
+              CHANGE
+            </span>
+            <span className={`font-mono text-sm font-semibold whitespace-nowrap ${absColor}`}>
+              {formatChange(asset.latest?.change_abs)}
+            </span>
           </span>
-          <span className={`font-mono text-2xl font-semibold ${absColor}`}>
-            {formatChange(asset.latest?.change_abs)}
-          </span>
         </div>
-        <div className="flex flex-col items-start">
+        <div className="flex shrink-0 flex-col items-start">
           <span className="block font-mono text-xs uppercase tracking-widest text-[var(--color-secondary)]/70 mb-1">
             CHANGE %
           </span>
