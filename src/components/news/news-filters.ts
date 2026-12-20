@@ -169,8 +169,9 @@ export function countByCategory(
   return { categories, commoditySubcategories };
 }
 
-// Builds the empty state message from what is active. searchQuery is
-// optional and unused in Job 1; Job 2 passes the search text here.
+// Builds the empty state message from what is active. searchQuery is the
+// debounced search text, shown trimmed and as typed. The returned string
+// is rendered as plain React text, so the query is escaped by React.
 export function emptyStateMessage(
   selectedIds: CategoryId[],
   selectedSubIds: CommoditySubcategoryId[],
@@ -179,25 +180,24 @@ export function emptyStateMessage(
 ): string {
   const query = searchQuery?.trim() ?? '';
   const activeIds = selectedIds.filter((id) => id !== 'all');
+  const parts = activeIds.map((id) => {
+    if (id === 'commodities' && selectedSubIds.length > 0) {
+      const subLabels = selectedSubIds.map(commoditySubcategoryLabel).join(' or ');
+      return `Commodities (${subLabels})`;
+    }
+    return categoryLabel(id);
+  });
   let base: string;
-  if (activeIds.length > 0) {
-    const parts = activeIds.map((id) => {
-      if (id === 'commodities' && selectedSubIds.length > 0) {
-        const subLabels = selectedSubIds.map(commoditySubcategoryLabel).join(' or ');
-        return `Commodities (${subLabels})`;
-      }
-      return categoryLabel(id);
-    });
-    base = `No articles match ${parts.join(' or ')}`;
+  if (query && activeIds.length > 0) {
+    base = `No articles match "${query}" in ${parts.join(' or ')}`;
   } else if (query) {
-    base = 'No articles match your search';
+    base = `No articles match "${query}"`;
+  } else if (activeIds.length > 0) {
+    base = `No articles match ${parts.join(' or ')}`;
   } else if (aiAnalysedOnly) {
     return 'No analysed articles yet';
   } else {
     base = 'No articles match the current filters';
-  }
-  if (query && activeIds.length > 0) {
-    base += ` for "${query}"`;
   }
   if (aiAnalysedOnly) {
     base += ' among AI analysed articles';

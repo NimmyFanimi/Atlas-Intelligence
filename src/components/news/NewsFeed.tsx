@@ -19,6 +19,8 @@ import NewsDetailPanel from './NewsDetailPanel';
 import type { NewsFeedData } from '@/lib/news';
 import { fetchArticleAnalysis, fetchRecentArticles } from '@/lib/data/newsAnalysis';
 import NewsFilterBar from './NewsFilterBar';
+import NewsSearchBar from './NewsSearchBar';
+import { buildSearchText, matchesSearch } from './news-search';
 import {
   CATEGORY_CONFIG,
   COMMODITY_SUBCATEGORIES,
@@ -159,6 +161,10 @@ export default function NewsFeed({ data }: NewsFeedProps) {
   // Category filter chips. Empty selection means All (no filtering).
   const [selectedCategoryIds, setSelectedCategoryIds] = useState<CategoryId[]>([]);
   const [selectedSubCategoryIds, setSelectedSubCategoryIds] = useState<CommoditySubcategoryId[]>([]);
+  // searchInput drives the input value as typed. searchQuery is the
+  // debounced text that actually drives filtering.
+  const [searchInput, setSearchInput] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // Records which visible list the currently-open article was clicked from so
   // prev/next navigate within that same ordered list: '__all' for the unified
@@ -177,6 +183,16 @@ export default function NewsFeed({ data }: NewsFeedProps) {
   // Mount guard so the recent fetch runs at most once per page load, and
   // only after server data is available (data can be null while loading).
   const fetchedRecentRef = useRef(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  // Debounce the typed search text by about 150ms before it filters.
+  // Clearing sets both values immediately, so no delay applies there.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearchQuery(searchInput);
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
 
   const articles = useMemo(() => {
     const base = data?.articles ?? [];
@@ -208,6 +224,17 @@ export default function NewsFeed({ data }: NewsFeedProps) {
     () => ({ assetClassById, canonicalSymbolById }),
     [assetClassById, canonicalSymbolById]
   );
+
+  // Lower-case search text per article id, rebuilt only when the merged
+  // articles list or either symbol map changes (including the mount-time
+  // fetch merging new articles or analysis updates). Typing never rebuilds it.
+  const searchTextById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const article of articles) {
+      map.set(article.id, buildSearchText(article, assetsById, canonicalSymbolById));
+    }
+    return map;
+  }, [articles, assetsById, canonicalSymbolById]);
 
   // One-shot list refresh on mount: fetch a small recent batch, prepend ids
   // not already in the cached list, and refresh ai_analysis on cached rows
@@ -318,6 +345,27 @@ export default function NewsFeed({ data }: NewsFeedProps) {
     return () => window.removeEventListener('keydown', onKey);
   }, [selectedArticle, closeModal]);
 
+  // Pressing / focuses the search input, except while typing in a form
+  // field, holding ctrl, meta or alt, or while the detail modal is open.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== '/') return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (selectedId !== null) return;
+      const target = e.target as HTMLElement | null;
+      if (target) {
+        const tag = target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) {
+          return;
+        }
+      }
+      e.preventDefault();
+      searchInputRef.current?.focus();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [selectedId]);
+
   // Hide the filter when there is nothing to filter: every loaded row
   // already has analysis, so the toggle would never change the list.
   const allAnalysed = useMemo(
@@ -334,14 +382,24 @@ export default function NewsFeed({ data }: NewsFeedProps) {
     }
   }, [allAnalysed, aiAnalysedOnly]);
 
+  const hasSearch = searchQuery.trim().length > 0;
+
   // Chip counts come from the full merged articles list after the AI
-  // analysed toggle (and, in Job 2, the search text), but never from the
-  // chip selection itself. The muted and disabled decision instead uses the
-  // full loaded list and ignores the AI toggle.
-  const countBaseArticles = useMemo(
-    () => (aiAnalysedOnly ? articles.filter((a) => a.ai_analysis !== null) : articles),
-    [articles, aiAnalysedOnly]
-  );
+  // analysed toggle and the search text, but never from the chip selection
+  // itself. The muted and disabled decision instead uses the full loaded
+  // list and ignores both the AI toggle and the search.
+  const countBaseArticles = useMemo(() => {
+    let list = articles;
+    if (aiAnalysedOnly) {
+      list = list.filter((a) => a.ai_analysis !== null);
+    }
+    if (hasSearch) {
+      list = list.filter((a) =>
+        matchesSearch(searchTextById.get(a.id) ?? '', searchQuery)
+      );
+    }
+    return list;
+  }, [articles, aiAnalysedOnly, hasSearch, searchQuery, searchTextById]);
   const categoryCounts = useMemo(
     () => countByCategory(countBaseArticles, filterLookups),
     [countBaseArticles, filterLookups]
@@ -363,9 +421,12 @@ export default function NewsFeed({ data }: NewsFeedProps) {
     label: sub.label,
     count: categoryCounts.commoditySubcategories[sub.id],
   }));
+  // Chips-only flag, kept for logic that must stay chips-only.
   const hasActiveFilters =
     selectedCategoryIds.length > 0 || selectedSubCategoryIds.length > 0;
-  const hasAnyActiveFilter = hasActiveFilters || aiAnalysedOnly;
+  // Chips or search. This is what the Clear filters controls key off.
+  const hasActiveFiltersOrSearch = hasActiveFilters || hasSearch;
+  const hasAnyActiveFilter = hasActiveFiltersOrSearch || aiAnalysedOnly;
 
   // If a selected category ever becomes disabled, drop it from the selection.
   useEffect(() => {
@@ -382,16 +443,27 @@ export default function NewsFeed({ data }: NewsFeedProps) {
     }
   }, [selectedCategoryIds, fullCategoryCounts]);
 
-  // Clear filters touches only the chips and sub-chips. It must not touch
-  // the AI analysed toggle, which has its own control.
+  // Clearing the search resets the typed input and the debounced query
+  // immediately, with no debounce delay.
+  const clearSearch = useCallback(() => {
+    setSearchInput('');
+    setSearchQuery('');
+  }, []);
+
+  // Clear filters resets the chips, the sub-chips and the search. It must
+  // not touch the AI analysed toggle, which has its own control.
   const clearCategoryFilters = useCallback(() => {
     setSelectedCategoryIds([]);
     setSelectedSubCategoryIds([]);
+    setSearchInput('');
+    setSearchQuery('');
   }, []);
 
   const toggleCategory = (id: CategoryId) => {
     if (id === 'all') {
-      clearCategoryFilters();
+      // All clears the chips and sub-chips only. Search keeps its own control.
+      setSelectedCategoryIds([]);
+      setSelectedSubCategoryIds([]);
       return;
     }
     if (fullCategoryCounts.categories[id] < MIN_ARTICLES_TO_ENABLE) return;
@@ -414,8 +486,8 @@ export default function NewsFeed({ data }: NewsFeedProps) {
   };
 
   // Client-side content filter: the AI analysed filter first, then the chip
-  // selection. Applied before grouping so unified and split views, the
-  // header count, and the modal prev and next list all follow one list.
+  // selection, then the search. Applied before grouping so unified and split
+  // views, the header count, and the modal prev and next list follow one list.
   const visibleArticles = useMemo(() => {
     let list = articles;
     if (aiAnalysedOnly) {
@@ -426,6 +498,11 @@ export default function NewsFeed({ data }: NewsFeedProps) {
         matchesSelection(a, selectedCategoryIds, selectedSubCategoryIds, filterLookups)
       );
     }
+    if (hasSearch) {
+      list = list.filter((a) =>
+        matchesSearch(searchTextById.get(a.id) ?? '', searchQuery)
+      );
+    }
     return list;
   }, [
     articles,
@@ -434,6 +511,9 @@ export default function NewsFeed({ data }: NewsFeedProps) {
     selectedCategoryIds,
     selectedSubCategoryIds,
     filterLookups,
+    hasSearch,
+    searchQuery,
+    searchTextById,
   ]);
 
   // Split view grouping: market-wide (is_macro) plus a section per matched asset.
@@ -493,7 +573,8 @@ export default function NewsFeed({ data }: NewsFeedProps) {
   const emptyMessage = emptyStateMessage(
     selectedCategoryIds,
     selectedSubCategoryIds,
-    aiAnalysedOnly
+    aiAnalysedOnly,
+    searchQuery
   );
 
   const body =
@@ -501,11 +582,13 @@ export default function NewsFeed({ data }: NewsFeedProps) {
       <div className="border border-[var(--color-border)] bg-[var(--color-surface)] p-8 text-center">
         <p className="text-sm text-[var(--color-primary)] mb-1">{emptyMessage}</p>
         <p className="text-xs text-[var(--color-secondary)]">
-          {aiAnalysedOnly && !hasActiveFilters
-            ? 'None of the loaded articles have AI analysis. Turn off the AI analysed filter to see all articles.'
-            : 'Try removing or changing a filter above to see more articles.'}
+          {hasSearch
+            ? 'Try a different search or remove a filter.'
+            : aiAnalysedOnly && !hasActiveFilters
+              ? 'None of the loaded articles have AI analysis. Turn off the AI analysed filter to see all articles.'
+              : 'Try removing or changing a filter above to see more articles.'}
         </p>
-        {hasActiveFilters && (
+        {hasActiveFiltersOrSearch && (
           <div className="mt-4">
             <button
               type="button"
@@ -541,7 +624,7 @@ export default function NewsFeed({ data }: NewsFeedProps) {
 
   const content = (
     <div className="min-w-0 flex-1">
-      <div className="mb-6 flex items-center justify-between gap-4 flex-wrap">
+      <div className="mb-3 flex items-center justify-between gap-4 flex-wrap">
         <div>
           <h1 className="text-lg font-semibold text-[var(--color-primary)] mb-1">News Engine</h1>
           <p className="font-mono text-xs text-[var(--color-secondary)]">
@@ -555,7 +638,14 @@ export default function NewsFeed({ data }: NewsFeedProps) {
           <FeedViewToggle viewMode={viewMode} onViewChange={setViewMode} />
         </div>
       </div>
-      {/* Job 2 search bar will sit above the filter bar. */}
+      <div className="mb-[12px] min-w-0">
+        <NewsSearchBar
+          value={searchInput}
+          onChange={setSearchInput}
+          onClear={clearSearch}
+          inputRef={searchInputRef}
+        />
+      </div>
       <div className="mb-4 min-w-0">
         <NewsFilterBar
           categories={filterCategoryChips}
@@ -564,7 +654,7 @@ export default function NewsFeed({ data }: NewsFeedProps) {
           subCategories={filterSubcategoryChips}
           selectedSubIds={selectedSubCategoryIds}
           onToggleSubCategory={toggleSubCategory}
-          hasActiveFilters={hasActiveFilters}
+          hasActiveFilters={hasActiveFiltersOrSearch}
           onClear={clearCategoryFilters}
         />
       </div>
