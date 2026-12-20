@@ -6,6 +6,10 @@ export interface NewsFeedData {
   articles: NewsArticle[];
   // asset id -> ticker symbol, built from the assets table.
   assetsById: Record<string, string>;
+  // asset id -> canonical internal symbol (assets.symbol, for example GOLD,
+  // WTI, BRENT), built from the assets table. Plain serialisable object for
+  // the client; unlike assetsById this never prefers the finnhub proxy.
+  canonicalSymbolById: Record<string, string>;
   // asset id -> asset class ('index' | 'fx' | 'rate' | 'commodity'), built from
   // the assets table. Used to pick the article image-fallback palette.
   assetClassById: Record<string, string>;
@@ -39,7 +43,7 @@ interface NewsRow {
  * asset id -> ticker symbol map for rendering ticker pills on every card.
  *
  * matched_asset_ids only stores asset UUIDs, so the symbol map has to be built
- * here (from the assets table) and passed down to NewsCard/NewsDetailPanel —
+ * here (from the assets table) and passed down to NewsCard/NewsDetailPanel.
  * this is the first place that dependency is actually constructed.
  */
 export async function getNewsFeed(): Promise<NewsFeedData> {
@@ -71,10 +75,12 @@ export async function getNewsFeed(): Promise<NewsFeedData> {
 
   const assetsById: Record<string, string> = {};
   const assetClassById: Record<string, string> = {};
+  const canonicalSymbolById: Record<string, string> = {};
   for (const asset of (assets ?? []) as AssetRow[]) {
     const ticker = (asset.finnhub_symbol || asset.symbol || '').toUpperCase();
     if (ticker) assetsById[asset.id] = ticker;
     if (asset.asset_class) assetClassById[asset.id] = asset.asset_class;
+    if (asset.symbol) canonicalSymbolById[asset.id] = asset.symbol.toUpperCase();
   }
 
   const mapped: NewsArticle[] = ((articles ?? []) as NewsRow[]).map((row) => ({
@@ -93,5 +99,5 @@ export async function getNewsFeed(): Promise<NewsFeedData> {
     image_url: row.image_url,
   }));
 
-  return { articles: mapped, assetsById, assetClassById };
+  return { articles: mapped, assetsById, assetClassById, canonicalSymbolById };
 }

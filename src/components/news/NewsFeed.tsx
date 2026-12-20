@@ -18,6 +18,17 @@ import NewsCard, { NewsArticle, NewsAiAnalysis } from './NewsCard';
 import NewsDetailPanel from './NewsDetailPanel';
 import type { NewsFeedData } from '@/lib/news';
 import { fetchArticleAnalysis, fetchRecentArticles } from '@/lib/data/newsAnalysis';
+import NewsFilterBar from './NewsFilterBar';
+import {
+  CATEGORY_CONFIG,
+  COMMODITY_SUBCATEGORIES,
+  MIN_ARTICLES_TO_ENABLE,
+  countByCategory,
+  emptyStateMessage,
+  matchesSelection,
+  type CategoryId,
+  type CommoditySubcategoryId,
+} from './news-filters';
 
 type ViewMode = 'unified' | 'split';
 
@@ -145,6 +156,9 @@ interface NewsFeedProps {
 export default function NewsFeed({ data }: NewsFeedProps) {
   const [viewMode, setViewMode] = useState<ViewMode>('unified');
   const [aiAnalysedOnly, setAiAnalysedOnly] = useState(false);
+  // Category filter chips. Empty selection means All (no filtering).
+  const [selectedCategoryIds, setSelectedCategoryIds] = useState<CategoryId[]>([]);
+  const [selectedSubCategoryIds, setSelectedSubCategoryIds] = useState<CommoditySubcategoryId[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // Records which visible list the currently-open article was clicked from so
   // prev/next navigate within that same ordered list: '__all' for the unified
@@ -186,6 +200,14 @@ export default function NewsFeed({ data }: NewsFeedProps) {
   }, [data?.articles, addedArticles, analysisUpdates]);
   const assetsById = useMemo(() => data?.assetsById ?? {}, [data?.assetsById]);
   const assetClassById = useMemo(() => data?.assetClassById ?? {}, [data?.assetClassById]);
+  const canonicalSymbolById = useMemo(
+    () => data?.canonicalSymbolById ?? {},
+    [data?.canonicalSymbolById]
+  );
+  const filterLookups = useMemo(
+    () => ({ assetClassById, canonicalSymbolById }),
+    [assetClassById, canonicalSymbolById]
+  );
 
   // One-shot list refresh on mount: fetch a small recent batch, prepend ids
   // not already in the cached list, and refresh ai_analysis on cached rows
@@ -312,13 +334,106 @@ export default function NewsFeed({ data }: NewsFeedProps) {
     }
   }, [allAnalysed, aiAnalysedOnly]);
 
-  // Client-side content filter: when aiAnalysedOnly is on, keep only rows
-  // with ai_analysis present. Applied before grouping so unified and split
-  // views stay consistent.
+  // Chip counts come from the full merged articles list after the AI
+  // analysed toggle (and, in Job 2, the search text), but never from the
+  // chip selection itself. The muted and disabled decision instead uses the
+  // full loaded list and ignores the AI toggle.
+  const countBaseArticles = useMemo(
+    () => (aiAnalysedOnly ? articles.filter((a) => a.ai_analysis !== null) : articles),
+    [articles, aiAnalysedOnly]
+  );
+  const categoryCounts = useMemo(
+    () => countByCategory(countBaseArticles, filterLookups),
+    [countBaseArticles, filterLookups]
+  );
+  const fullCategoryCounts = useMemo(
+    () => countByCategory(articles, filterLookups),
+    [articles, filterLookups]
+  );
+  const filterCategoryChips = CATEGORY_CONFIG.map((config) => ({
+    id: config.id,
+    label: config.label,
+    count: categoryCounts.categories[config.id],
+    disabled:
+      config.id !== 'all' &&
+      fullCategoryCounts.categories[config.id] < MIN_ARTICLES_TO_ENABLE,
+  }));
+  const filterSubcategoryChips = COMMODITY_SUBCATEGORIES.map((sub) => ({
+    id: sub.id,
+    label: sub.label,
+    count: categoryCounts.commoditySubcategories[sub.id],
+  }));
+  const hasActiveFilters =
+    selectedCategoryIds.length > 0 || selectedSubCategoryIds.length > 0;
+
+  // If a selected category ever becomes disabled, drop it from the selection.
+  useEffect(() => {
+    const enabled = selectedCategoryIds.filter(
+      (id) => id === 'all' || fullCategoryCounts.categories[id] >= MIN_ARTICLES_TO_ENABLE
+    );
+    if (enabled.length !== selectedCategoryIds.length) {
+      /* eslint-disable react-hooks/set-state-in-effect -- required reset of orphaned filter state when a category becomes disabled */
+      setSelectedCategoryIds(enabled);
+      if (!enabled.includes('commodities')) {
+        setSelectedSubCategoryIds([]);
+      }
+      /* eslint-enable react-hooks/set-state-in-effect */
+    }
+  }, [selectedCategoryIds, fullCategoryCounts]);
+
+  // Clear filters touches only the chips and sub-chips. It must not touch
+  // the AI analysed toggle, which has its own control.
+  const clearCategoryFilters = useCallback(() => {
+    setSelectedCategoryIds([]);
+    setSelectedSubCategoryIds([]);
+  }, []);
+
+  const toggleCategory = (id: CategoryId) => {
+    if (id === 'all') {
+      clearCategoryFilters();
+      return;
+    }
+    if (fullCategoryCounts.categories[id] < MIN_ARTICLES_TO_ENABLE) return;
+    if (selectedCategoryIds.includes(id)) {
+      setSelectedCategoryIds(selectedCategoryIds.filter((c) => c !== id));
+      if (id === 'commodities') {
+        setSelectedSubCategoryIds([]);
+      }
+    } else {
+      setSelectedCategoryIds([...selectedCategoryIds, id]);
+    }
+  };
+
+  const toggleSubCategory = (id: CommoditySubcategoryId) => {
+    if (selectedSubCategoryIds.includes(id)) {
+      setSelectedSubCategoryIds(selectedSubCategoryIds.filter((s) => s !== id));
+    } else {
+      setSelectedSubCategoryIds([...selectedSubCategoryIds, id]);
+    }
+  };
+
+  // Client-side content filter: the AI analysed filter first, then the chip
+  // selection. Applied before grouping so unified and split views, the
+  // header count, and the modal prev and next list all follow one list.
   const visibleArticles = useMemo(() => {
-    if (!aiAnalysedOnly) return articles;
-    return articles.filter((a) => a.ai_analysis !== null);
-  }, [articles, aiAnalysedOnly]);
+    let list = articles;
+    if (aiAnalysedOnly) {
+      list = list.filter((a) => a.ai_analysis !== null);
+    }
+    if (hasActiveFilters) {
+      list = list.filter((a) =>
+        matchesSelection(a, selectedCategoryIds, selectedSubCategoryIds, filterLookups)
+      );
+    }
+    return list;
+  }, [
+    articles,
+    aiAnalysedOnly,
+    hasActiveFilters,
+    selectedCategoryIds,
+    selectedSubCategoryIds,
+    filterLookups,
+  ]);
 
   // Split view grouping: market-wide (is_macro) plus a section per matched asset.
   // An article appears in multiple sections when it matches multiple assets,
@@ -374,13 +489,32 @@ export default function NewsFeed({ data }: NewsFeedProps) {
     if (hasNext) setSelectedId(navList[currentIndex + 1].id);
   }, [hasNext, navList, currentIndex]);
 
+  const emptyMessage = emptyStateMessage(
+    selectedCategoryIds,
+    selectedSubCategoryIds,
+    aiAnalysedOnly
+  );
+
   const body =
-    visibleArticles.length === 0 && aiAnalysedOnly ? (
+    visibleArticles.length === 0 ? (
       <div className="border border-[var(--color-border)] bg-[var(--color-surface)] p-8 text-center">
-        <p className="text-sm text-[var(--color-primary)] mb-1">No analysed articles yet</p>
+        <p className="text-sm text-[var(--color-primary)] mb-1">{emptyMessage}</p>
         <p className="text-xs text-[var(--color-secondary)]">
-          None of the loaded articles have AI analysis. Turn off the AI analysed filter to see all articles.
+          {aiAnalysedOnly && !hasActiveFilters
+            ? 'None of the loaded articles have AI analysis. Turn off the AI analysed filter to see all articles.'
+            : 'Try removing or changing a filter above to see more articles.'}
         </p>
+        {hasActiveFilters && (
+          <div className="mt-4">
+            <button
+              type="button"
+              onClick={clearCategoryFilters}
+              className="inline-flex items-center rounded-[3px] border border-[var(--color-border)] bg-[var(--color-background)] px-3 py-1.5 text-xs text-[var(--color-secondary)] transition-opacity duration-[120ms] hover:opacity-70 focus-visible:[outline:2px_solid_var(--color-accent)] focus-visible:[outline-offset:2px]"
+            >
+              Clear filters
+            </button>
+          </div>
+        )}
       </div>
     ) : viewMode === 'split' ? (
       splitSections.length > 0 ? (
@@ -417,6 +551,19 @@ export default function NewsFeed({ data }: NewsFeedProps) {
           {!allAnalysed && <AiAnalysedToggle active={aiAnalysedOnly} onChange={setAiAnalysedOnly} />}
           <FeedViewToggle viewMode={viewMode} onViewChange={setViewMode} />
         </div>
+      </div>
+      {/* Job 2 search bar will sit above the filter bar. */}
+      <div className="mb-4 min-w-0">
+        <NewsFilterBar
+          categories={filterCategoryChips}
+          selectedIds={selectedCategoryIds}
+          onToggleCategory={toggleCategory}
+          subCategories={filterSubcategoryChips}
+          selectedSubIds={selectedSubCategoryIds}
+          onToggleSubCategory={toggleSubCategory}
+          hasActiveFilters={hasActiveFilters}
+          onClear={clearCategoryFilters}
+        />
       </div>
       <div className="space-y-1">{body}</div>
     </div>
