@@ -166,6 +166,12 @@ export default function CommodityDetailView({ commodity }: { commodity: Commodit
         </div>
       </div>
 
+      {commodity.symbol === 'COPPER' && (
+        <p className="text-[10px] text-[var(--color-secondary)]/60 italic -mt-4 mb-6">
+          Spot copper from 21 December 2026. Earlier history is the LME 3-month benchmark.
+        </p>
+      )}
+
       {/* Related news */}
       <div>
         <div className="font-mono text-[11px] font-semibold tracking-[0.08em] uppercase text-[var(--color-secondary)] mb-[14px]">

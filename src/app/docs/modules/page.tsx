@@ -108,7 +108,7 @@ export default function ModulesPage() {
           <h2 className="text-[19px] font-semibold tracking-[-0.01em] mb-[14px]">Commodities</h2>
           <p className="text-[var(--text-secondary)] max-w-[620px] mb-3 leading-7">
             WTI, Brent and Natural Gas are sourced from the EIA (daily petroleum spot table, which only publishes weekly, so prices can be up to 8 days old by
-            design, not a bug), Gold and Copper from Metals.dev LME 3 month benchmark, batched into one call and gated behind a daily fetch guard because
+            design, not a bug), Gold and Copper from Metals.dev spot prices, batched into one call and gated behind a daily fetch guard because
             the free tier is 100 requests per month with a second key as fallback. The deep dive stat is &quot;Range Since Tracking Began&quot; rather than a 52 week high and low,
             because a full year of real source history does not exist yet and fabricating one would break the honesty principle. Each detail page also surfaces
             related, ticker tagged news from the News Engine.

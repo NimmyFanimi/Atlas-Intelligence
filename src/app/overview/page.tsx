@@ -56,7 +56,7 @@ export default function OverviewPage() {
                 Atlas is not a toy dashboard with random numbers. It is five real modules stitched together on a zero API budget: a live Markets Dashboard for 16 assets,
                 a News Engine that tags every article to the tickers it moves and scores its sentiment, a Morning Brief that writes itself before the open, an
                 Economic Calendar anchored to FRED&apos;s official release dates, and a Commodities deep dive that sources WTI, Brent and Natural Gas from the EIA directly
-                and Gold and Copper from Metals.dev&apos;s LME benchmarks, not ETF proxies.
+                and Gold and Copper from Metals.dev spot prices, not ETF proxies.
               </p>
               <p className="text-[var(--text-secondary)] leading-7">
                 The hard part was not the charts. It was making sure the data behind them was honest: caching aggressively so free tier rate limits never break the UI,

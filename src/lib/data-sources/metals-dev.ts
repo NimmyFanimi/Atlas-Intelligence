@@ -11,7 +11,7 @@ interface MetalsDevResponse {
 }
 
 export interface MetalsDevResult {
-  value: number; // Price of the requested metal (e.g. ~14315 for lme_copper, USD/mt)
+  value: number; // Price of the requested metal (e.g. ~12081 for copper, USD/mt)
   date: Date;    // Date the price was published
 }
 
@@ -19,7 +19,7 @@ export interface MetalsDevResult {
  * Fetches the latest prices for one or more metals in a single /v1/latest call.
  *
  * The endpoint returns the full metals object in one payload even when a subset
- * is requested, so batching multiple metals (e.g. gold + lme_copper) uses one
+ * is requested, so batching multiple metals (e.g. gold + copper) uses one
  * API request per run instead of one per metal.
  *
  * Returns only the requested metals that were present and numeric in the

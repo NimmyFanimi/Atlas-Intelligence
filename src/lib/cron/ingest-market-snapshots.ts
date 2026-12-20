@@ -13,9 +13,9 @@ interface Asset {
   eia_series_id: string | null;
 }
 
-// Metals.dev key per metals-sourced commodity (no DB column — hardcoded lookup).
+// Metals.dev key per metals-sourced commodity (no DB column: hardcoded lookup).
 const METALS_DEV_METALS: Record<string, string> = {
-  COPPER: 'lme_copper',
+  COPPER: 'copper',
   GOLD: 'gold',
 };
 
@@ -97,15 +97,23 @@ async function metalsDevAlreadyFetchedToday(): Promise<boolean> {
  * a spot price against an ETF share price, producing absurd change values
  * (e.g. +35608% on copper). Comparing within one source keeps change on a single
  * price scale and lets the EIA weekly-lag logic above work as intended.
+ *
+ * Series guard (Metals.dev only): when a metal key is passed, the previous
+ * row's metadata.metal must match it. Copper switched from 'lme_copper' to
+ * spot 'copper' because Metals.dev removes lme_copper from the Free plan on
+ * 1 January 2027. The first spot row must not compute a change against the
+ * last benchmark row, so nulls are returned instead, same as the no prior
+ * distinct-price row case above. EIA callers pass no metal and are unaffected.
  */
 async function computeAbsPriceChange(
   assetId: string,
   newPrice: number,
-  source: 'eia' | 'metals_dev'
+  source: 'eia' | 'metals_dev',
+  metal?: string
 ): Promise<{ change_abs: number | null; change_pct: number | null }> {
   const { data, error } = await supabaseAdmin
     .from('market_snapshots')
-    .select('price')
+    .select('price, metadata')
     .eq('asset_id', assetId)
     .eq('metadata->>source', source)
     .neq('price', newPrice)
@@ -119,6 +127,16 @@ async function computeAbsPriceChange(
 
   if (!data) {
     return { change_abs: null, change_pct: null };
+  }
+
+  // Series guard: never compute a change across a metal-key switch (for
+  // example lme_copper rows followed by spot copper rows). Nulls are stored
+  // for this row instead of a change against a different series.
+  if (metal !== undefined) {
+    const prevMetal = (data.metadata as Record<string, unknown> | null)?.metal;
+    if (prevMetal !== metal) {
+      return { change_abs: null, change_pct: null };
+    }
   }
 
   const changeAbs = newPrice - data.price;
@@ -200,12 +218,12 @@ export async function ingestMarketSnapshots(): Promise<IngestResult[]> {
         const quote = metalsQuotes[metal];
 
         // Shared-call failure report is isolated per asset; a missing metal in
-        // the response (e.g. gold present but lme_copper absent) likewise only
+        // the response (e.g. gold present but copper absent) likewise only
         // fails that one asset, never the other.
         if (!quote && metalsError) throw new Error(metalsError);
         if (!quote) throw new Error(`Metals.dev [${metal}] returned no price in shared response`);
 
-        const { change_abs, change_pct } = await computeAbsPriceChange(asset.id, quote.value, 'metals_dev');
+        const { change_abs, change_pct } = await computeAbsPriceChange(asset.id, quote.value, 'metals_dev', metal);
 
         const { error: insertError } = await supabaseAdmin
           .from('market_snapshots')
@@ -213,7 +231,7 @@ export async function ingestMarketSnapshots(): Promise<IngestResult[]> {
             asset_id: asset.id,
             timestamp: now.toISOString(),
             price: quote.value,
-            change_pct, // Metals.dev daily price — change vs most recent distinct price
+            change_pct, // Metals.dev daily price: change vs most recent distinct price
             change_abs,
             metadata: {
               source: 'metals_dev',

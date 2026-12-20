@@ -75,13 +75,13 @@ Atlas Intelligence is a modern finance dashboard that answers four core question
 - **News Engine:** AI-summarised financial news with asset tagging and sentiment scoring.
 - **Morning Brief:** Generated daily summary of overnight moves and risk events.
 - **Economic Calendar:** Upcoming macro releases with plain-English explanations.
-- **Commodities Intelligence:** Deep-dive module for WTI, Brent, Natural Gas, Gold, and Copper, with real spot/LME pricing, historical charts, and asset-tagged related news.
+- **Commodities Intelligence:** Deep-dive module for WTI, Brent, Natural Gas, Gold, and Copper, with real spot pricing, historical charts, and asset-tagged related news.
 
 ## Tech Stack & Data Flow
 - **Stack:** Next.js (App Router), TypeScript, Tailwind CSS v4, Supabase (PostgreSQL), Recharts.
 - **Data Ingestion:** Cron jobs fetch data from Finnhub, FRED, EIA, and Metals.dev, saving snapshots to Supabase. The frontend strictly reads from Supabase to stay well under API rate limits.
   - Indices and FX use liquid US ETF proxies on Finnhub for live, flickering price updates (see Budget Workarounds).
-  - Commodities do **not** use ETF proxies. WTI, Brent, and Natural Gas are sourced directly from the EIA; Gold and Copper are sourced from Metals.dev (LME benchmark for Copper). This was a deliberate mid-project change from the original ETF-proxy plan, see Data Sourcing below.
+  - Commodities do **not** use ETF proxies. WTI, Brent, and Natural Gas are sourced directly from the EIA; Gold and Copper are sourced from Metals.dev spot prices. This was a deliberate mid-project change from the original ETF-proxy plan, see Data Sourcing below.
 - **Design System:** Strict adherence to a high-density, modern-fintech aesthetic. No gradients, no shadows, sharp corners, and specifically curated typography (Inter + JetBrains Mono) with a Teal accent.
 
 ## Data Sourcing
@@ -89,7 +89,7 @@ Atlas Intelligence is a modern finance dashboard that answers four core question
 Atlas is built on a "no fabricated data" principle: if a real number isn't available, the UI shows an honest null or caveat rather than a plausible-looking guess. This section documents where each module's data actually comes from, including the tradeoffs.
 
 ### Commodities: EIA + Metals.dev
-WTI, Brent, and Natural Gas prices come from the U.S. Energy Information Administration (EIA). Gold and Copper come from Metals.dev (Copper uses the LME 3-month benchmark). This replaced an earlier plan to use ETF proxies (e.g. USO for WTI) for these five assets. ETF share prices don't track 1:1 with real spot commodity prices, so real sourcing was worth the added integration effort for a Commodities-focused portfolio piece.
+WTI, Brent, and Natural Gas prices come from the U.S. Energy Information Administration (EIA). Gold and Copper come from Metals.dev spot prices. This replaced an earlier plan to use ETF proxies (e.g. USO for WTI) for these five assets. ETF share prices don't track 1:1 with real spot commodity prices, so real sourcing was worth the added integration effort for a Commodities-focused portfolio piece.
 
 **Known, accepted limitation:** EIA's daily petroleum spot price table only updates weekly (Wednesdays). WTI and Brent prices shown can be up to ~8 days old at any given time. This is normal EIA publication behaviour, not an ingestion bug.
 
