@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
-const DISMISS_KEY = "atlas_announcement_news_reliability_dismissed";
-const TARGET_HREF = "/docs/data-integrity#sec-news-reliability";
+const DISMISS_KEY = "atlas_announcement_news_engine_v2_dismissed";
+const TARGET_HREF = "/docs/news-engine";
 
 // Compact dismissible pill above the hero. Flat teal wash, no gradient or shadow.
 export default function AnnouncementBanner() {
@@ -50,7 +50,7 @@ export default function AnnouncementBanner() {
             🎉
           </span>
           <span className="truncate hover:underline hover:underline-offset-4">
-            New case study: The News Engine that kept almost working
+            News Engine V2: search and filters are here
           </span>
         </Link>
         <button
