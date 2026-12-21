@@ -29,7 +29,6 @@ export default function NewsEngineV2Page() {
         </div>
 
         <section id="sec-problem" className="chunk mb-14 scroll-mt-6">
-          <span className="meta-label inline-block font-mono text-[11px] text-[var(--teal-light)] bg-[var(--teal-dim)] px-2 py-[3px] rounded-[5px] mb-3">News Engine V2</span>
           <h2 className="text-[19px] font-semibold tracking-[-0.01em] mb-[14px]">The problem</h2>
           <p className="text-[var(--text-secondary)] max-w-[620px] mb-3 leading-7">
             Every article appeared in one long list. A reader interested only in gold, or in a particular central bank story, had to scroll until they found it.
@@ -37,7 +36,6 @@ export default function NewsEngineV2Page() {
         </section>
 
         <section id="sec-filters" className="chunk mb-14 scroll-mt-6">
-          <span className="meta-label inline-block font-mono text-[11px] text-[var(--teal-light)] bg-[var(--teal-dim)] px-2 py-[3px] rounded-[5px] mb-3">News Engine V2</span>
           <h2 className="text-[19px] font-semibold tracking-[-0.01em] mb-[14px]">Filtering by category</h2>
           <p className="text-[var(--text-secondary)] max-w-[620px] mb-3 leading-7">
             Chips split the feed into Macro, Commodities, Indices, FX and Rates. Macro comes from a keyword match; the others come from the assets each article is tagged to. One article can sit in several categories, so the counts do not add up to the total.
@@ -48,7 +46,6 @@ export default function NewsEngineV2Page() {
         </section>
 
         <section id="sec-search" className="chunk mb-14 scroll-mt-6">
-          <span className="meta-label inline-block font-mono text-[11px] text-[var(--teal-light)] bg-[var(--teal-dim)] px-2 py-[3px] rounded-[5px] mb-3">News Engine V2</span>
           <h2 className="text-[19px] font-semibold tracking-[-0.01em] mb-[14px]">Search</h2>
           <p className="text-[var(--text-secondary)] max-w-[620px] mb-3 leading-7">
             Search covers headlines, sources, tickers and the AI analysis. It works alongside the chips and the AI analysed filter. Press / to jump to the search box and Escape to clear it.
@@ -59,7 +56,6 @@ export default function NewsEngineV2Page() {
         </section>
 
         <section id="sec-counts" className="chunk mb-14 scroll-mt-6">
-          <span className="meta-label inline-block font-mono text-[11px] text-[var(--teal-light)] bg-[var(--teal-dim)] px-2 py-[3px] rounded-[5px] mb-3">News Engine V2</span>
           <h2 className="text-[19px] font-semibold tracking-[-0.01em] mb-[14px]">Honest counts</h2>
           <p className="text-[var(--text-secondary)] max-w-[620px] mb-3 leading-7">
             Chip counts are calculated from the articles loaded, and update as you search. A category with fewer than 10 articles is greyed out, with its real count still shown.
@@ -70,7 +66,6 @@ export default function NewsEngineV2Page() {
         </section>
 
         <section id="sec-tradeoff" className="chunk mb-14 scroll-mt-6">
-          <span className="meta-label inline-block font-mono text-[11px] text-[var(--teal-light)] bg-[var(--teal-dim)] px-2 py-[3px] rounded-[5px] mb-3">News Engine V2</span>
           <h2 className="text-[19px] font-semibold tracking-[-0.01em] mb-[14px]">The trade-off</h2>
           <p className="text-[var(--text-secondary)] max-w-[620px] mb-3 leading-7">
             Filtering happens in the browser, using the full feed. This keeps results instant and counts accurate at the current size. As the archive grows, search will need to move to the server or the feed will need a retention limit.

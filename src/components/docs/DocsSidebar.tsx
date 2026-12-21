@@ -31,7 +31,6 @@ const NAV: NavItem[] = [
       { label: 'Commodities', id: 'sec-commodities' },
     ],
   },
-  { label: 'News Engine V2', href: '/docs/news-engine' },
   {
     label: 'Data Integrity',
     href: '/docs/data-integrity',
@@ -45,6 +44,7 @@ const NAV: NavItem[] = [
     ],
   },
   { label: 'Design', href: '/docs/design' },
+  { label: 'News Engine V2', href: '/docs/news-engine' },
 ];
 
 interface DocsSidebarProps {
