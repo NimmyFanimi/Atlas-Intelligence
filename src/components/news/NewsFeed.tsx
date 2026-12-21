@@ -13,7 +13,7 @@
 // interaction pattern. Closing happens via the panel's close button, a
 // backdrop click, or the Escape key.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import NewsCard, { NewsArticle, NewsAiAnalysis } from './NewsCard';
 import NewsDetailPanel from './NewsDetailPanel';
 import type { NewsFeedData } from '@/lib/news';
@@ -33,6 +33,9 @@ import {
 } from './news-filters';
 
 type ViewMode = 'unified' | 'split';
+
+// Cards drawn at first, and added each time the reader nears the bottom.
+const PAGE_SIZE = 30;
 
 // Local view toggle (mirrors MarketsDashboard.ViewToggle look, separate region)
 function FeedViewToggle({ viewMode, onViewChange }: {
@@ -129,11 +132,13 @@ function ModalNavButton({ direction, onClick, disabled }: {
 }
 
 // ── card grid (shared by unified + every split section) ──
-function CardGrid({ articles, assetsById, assetClassById, onSelect }: {
+// Memoized with a stable onSelect, so cards inside skip re-rendering when
+// the feed re-renders for an unrelated reason (for example the modal).
+const CardGrid = memo(function CardGrid({ articles, assetsById, assetClassById, onSelect }: {
   articles: NewsArticle[];
   assetsById: Record<string, string>;
   assetClassById: Record<string, string>;
-  onSelect: (id: string) => void;
+  onSelect: (id: string, sectionId: string) => void;
 }) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -144,11 +149,12 @@ function CardGrid({ articles, assetsById, assetClassById, onSelect }: {
           assetsById={assetsById}
           assetClassById={assetClassById}
           onSelect={onSelect}
+          sectionId="__all"
         />
       ))}
     </div>
   );
-}
+});
 
 interface NewsFeedProps {
   // null while the server page is still loading.
@@ -161,10 +167,16 @@ export default function NewsFeed({ data }: NewsFeedProps) {
   // Category filter chips. Empty selection means All (no filtering).
   const [selectedCategoryIds, setSelectedCategoryIds] = useState<CategoryId[]>([]);
   const [selectedSubCategoryIds, setSelectedSubCategoryIds] = useState<CommoditySubcategoryId[]>([]);
-  // searchInput drives the input value as typed. searchQuery is the
-  // debounced text that actually drives filtering.
-  const [searchInput, setSearchInput] = useState('');
+  // Only the debounced search text lives here. The typed text lives inside
+  // NewsSearchBar, so a keystroke does not re-render this feed. Bumping
+  // searchResetKey remounts the search bar (used by Clear filters) to empty
+  // its box immediately.
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchResetKey, setSearchResetKey] = useState(0);
+  // How many cards to draw. Grows by PAGE_SIZE near the bottom, and resets
+  // to PAGE_SIZE whenever the search, chips, AI toggle or view changes.
+  // Filtering itself always runs over the full list (visibleArticles).
+  const [renderLimit, setRenderLimit] = useState(PAGE_SIZE);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // Records which visible list the currently-open article was clicked from so
   // prev/next navigate within that same ordered list: '__all' for the unified
@@ -184,15 +196,6 @@ export default function NewsFeed({ data }: NewsFeedProps) {
   // only after server data is available (data can be null while loading).
   const fetchedRecentRef = useRef(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
-
-  // Debounce the typed search text by about 150ms before it filters.
-  // Clearing sets both values immediately, so no delay applies there.
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setSearchQuery(searchInput);
-    }, 150);
-    return () => clearTimeout(timer);
-  }, [searchInput]);
 
   const articles = useMemo(() => {
     const base = data?.articles ?? [];
@@ -301,6 +304,12 @@ export default function NewsFeed({ data }: NewsFeedProps) {
     setSelectedId(id);
   }, []);
 
+  // Stable card select handler (cards receive the section id per card), so
+  // memoized cards keep a stable onSelect prop across feed re-renders.
+  const handleCardSelect = useCallback((id: string, section: string) => {
+    openArticle(id, section);
+  }, [openArticle]);
+
   const closeModal = useCallback(() => setSelectedId(null), []);
 
   // One-shot refetch when the modal opens, only for articles whose cached
@@ -379,6 +388,7 @@ export default function NewsFeed({ data }: NewsFeedProps) {
     if (allAnalysed && aiAnalysedOnly) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- required reset of orphaned filter state when control hides
       setAiAnalysedOnly(false);
+      setRenderLimit(PAGE_SIZE);
     }
   }, [allAnalysed, aiAnalysedOnly]);
 
@@ -436,6 +446,7 @@ export default function NewsFeed({ data }: NewsFeedProps) {
     if (enabled.length !== selectedCategoryIds.length) {
       /* eslint-disable react-hooks/set-state-in-effect -- required reset of orphaned filter state when a category becomes disabled */
       setSelectedCategoryIds(enabled);
+      setRenderLimit(PAGE_SIZE);
       if (!enabled.includes('commodities')) {
         setSelectedSubCategoryIds([]);
       }
@@ -443,20 +454,32 @@ export default function NewsFeed({ data }: NewsFeedProps) {
     }
   }, [selectedCategoryIds, fullCategoryCounts]);
 
-  // Clearing the search resets the typed input and the debounced query
-  // immediately, with no debounce delay.
-  const clearSearch = useCallback(() => {
-    setSearchInput('');
-    setSearchQuery('');
+  // Receives only the debounced text from NewsSearchBar (or '' immediately
+  // on clear). Resets the drawn card count, like every filter change.
+  const handleSearchQueryChange = useCallback((value: string) => {
+    setSearchQuery(value);
+    setRenderLimit(PAGE_SIZE);
+  }, []);
+
+  const handleViewChange = useCallback((mode: ViewMode) => {
+    setViewMode(mode);
+    setRenderLimit(PAGE_SIZE);
+  }, []);
+
+  const handleAiAnalysedChange = useCallback((next: boolean) => {
+    setAiAnalysedOnly(next);
+    setRenderLimit(PAGE_SIZE);
   }, []);
 
   // Clear filters resets the chips, the sub-chips and the search. It must
-  // not touch the AI analysed toggle, which has its own control.
+  // not touch the AI analysed toggle, which has its own control. Bumping
+  // searchResetKey remounts NewsSearchBar so its box empties immediately.
   const clearCategoryFilters = useCallback(() => {
     setSelectedCategoryIds([]);
     setSelectedSubCategoryIds([]);
-    setSearchInput('');
     setSearchQuery('');
+    setSearchResetKey((key) => key + 1);
+    setRenderLimit(PAGE_SIZE);
   }, []);
 
   const toggleCategory = (id: CategoryId) => {
@@ -464,9 +487,11 @@ export default function NewsFeed({ data }: NewsFeedProps) {
       // All clears the chips and sub-chips only. Search keeps its own control.
       setSelectedCategoryIds([]);
       setSelectedSubCategoryIds([]);
+      setRenderLimit(PAGE_SIZE);
       return;
     }
     if (fullCategoryCounts.categories[id] < MIN_ARTICLES_TO_ENABLE) return;
+    setRenderLimit(PAGE_SIZE);
     if (selectedCategoryIds.includes(id)) {
       setSelectedCategoryIds(selectedCategoryIds.filter((c) => c !== id));
       if (id === 'commodities') {
@@ -478,6 +503,7 @@ export default function NewsFeed({ data }: NewsFeedProps) {
   };
 
   const toggleSubCategory = (id: CommoditySubcategoryId) => {
+    setRenderLimit(PAGE_SIZE);
     if (selectedSubCategoryIds.includes(id)) {
       setSelectedSubCategoryIds(selectedSubCategoryIds.filter((s) => s !== id));
     } else {
@@ -549,6 +575,63 @@ export default function NewsFeed({ data }: NewsFeedProps) {
     return sections;
   }, [visibleArticles, assetsById]);
 
+  // Drawn cards only. Filtering, counts, the header and modal prev/next all
+  // keep using the full visibleArticles and splitSections above.
+  const renderedArticles = useMemo(
+    () => visibleArticles.slice(0, renderLimit),
+    [visibleArticles, renderLimit]
+  );
+
+  // Split view applies the same limit across the sections in their current
+  // order: each section takes what is left of the budget, sections past the
+  // budget are not drawn yet, and their look is unchanged once drawn.
+  const renderedSplitSections = useMemo(() => {
+    let remaining = renderLimit;
+    const drawn: typeof splitSections = [];
+    for (const section of splitSections) {
+      if (remaining <= 0) break;
+      const articles = section.articles.slice(0, remaining);
+      drawn.push({ ...section, articles });
+      remaining -= articles.length;
+    }
+    return drawn;
+  }, [splitSections, renderLimit]);
+
+  const totalSplitCards = useMemo(
+    () => splitSections.reduce((sum, section) => sum + section.articles.length, 0),
+    [splitSections]
+  );
+
+  const hasMore =
+    viewMode === 'split' && splitSections.length > 0
+      ? renderLimit < totalSplitCards
+      : renderLimit < visibleArticles.length;
+
+  const loadMore = useCallback(() => {
+    setRenderLimit((limit) => limit + PAGE_SIZE);
+  }, []);
+
+  // Grow the drawn list as the reader nears the bottom. The sentinel sits
+  // after the grid and holds the Load more button, which stays available
+  // as a keyboard fallback. Paused while the modal is open.
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!hasMore || selectedId !== null) return;
+    const node = sentinelRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          observer.disconnect();
+          loadMore();
+        }
+      },
+      { rootMargin: '0px 0px 600px 0px' }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hasMore, renderLimit, selectedId, loadMore]);
+
   // Ordered list the modal prev/next navigate through: the same list the
   // clicked card was shown in (the full unified grid, or the specific split
   // section the article belongs to). Duplicates across split sections are
@@ -602,7 +685,7 @@ export default function NewsFeed({ data }: NewsFeedProps) {
       </div>
     ) : viewMode === 'split' ? (
       splitSections.length > 0 ? (
-        splitSections.map((section) => (
+        renderedSplitSections.map((section) => (
           <FeedSection key={section.id} label={section.label}>
             {section.articles.map((article) => (
               <NewsCard
@@ -610,16 +693,17 @@ export default function NewsFeed({ data }: NewsFeedProps) {
                 article={article}
                 assetsById={assetsById}
                 assetClassById={assetClassById}
-                onSelect={(id) => openArticle(id, section.id)}
+                onSelect={handleCardSelect}
+                sectionId={section.id}
               />
             ))}
           </FeedSection>
         ))
       ) : (
-        <CardGrid articles={visibleArticles} assetsById={assetsById} assetClassById={assetClassById} onSelect={(id) => openArticle(id, '__all')} />
+        <CardGrid articles={renderedArticles} assetsById={assetsById} assetClassById={assetClassById} onSelect={handleCardSelect} />
       )
     ) : (
-      <CardGrid articles={visibleArticles} assetsById={assetsById} assetClassById={assetClassById} onSelect={(id) => openArticle(id, '__all')} />
+      <CardGrid articles={renderedArticles} assetsById={assetsById} assetClassById={assetClassById} onSelect={handleCardSelect} />
     );
 
   const content = (
@@ -634,15 +718,14 @@ export default function NewsFeed({ data }: NewsFeedProps) {
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          {!allAnalysed && <AiAnalysedToggle active={aiAnalysedOnly} onChange={setAiAnalysedOnly} />}
-          <FeedViewToggle viewMode={viewMode} onViewChange={setViewMode} />
+          {!allAnalysed && <AiAnalysedToggle active={aiAnalysedOnly} onChange={handleAiAnalysedChange} />}
+          <FeedViewToggle viewMode={viewMode} onViewChange={handleViewChange} />
         </div>
       </div>
       <div className="mb-[12px] min-w-0">
         <NewsSearchBar
-          value={searchInput}
-          onChange={setSearchInput}
-          onClear={clearSearch}
+          key={searchResetKey}
+          onQueryChange={handleSearchQueryChange}
           inputRef={searchInputRef}
         />
       </div>
@@ -659,6 +742,17 @@ export default function NewsFeed({ data }: NewsFeedProps) {
         />
       </div>
       <div className="space-y-1">{body}</div>
+      {hasMore && visibleArticles.length > 0 && (
+        <div ref={sentinelRef} className="mt-6 flex justify-center">
+          <button
+            type="button"
+            onClick={loadMore}
+            className="inline-flex items-center rounded-[3px] border border-[var(--color-border)] bg-[var(--color-background)] px-3 py-1.5 text-xs text-[var(--color-secondary)] transition-opacity duration-[120ms] hover:opacity-70 focus-visible:[outline:2px_solid_var(--color-accent)] focus-visible:[outline-offset:2px]"
+          >
+            Load more
+          </button>
+        </div>
+      )}
     </div>
   );
 

@@ -12,7 +12,7 @@
 // supplied by the parent feed/detail later. If omitted, pills fall back to a
 // truncated asset id so the card still renders gracefully.
 
-import { useState } from 'react';
+import { memo, useState } from 'react';
 
 export interface NewsAiAnalysis {
   what_happened?: string | null;
@@ -47,7 +47,10 @@ interface NewsCardProps {
   // asset id -> asset class, used to pick the image-fallback palette.
   assetClassById?: Record<string, string>;
   // Fires when the card is clicked (intended to open a detail panel later).
-  onSelect?: (articleId: string) => void;
+  // The section id tells the feed which list the card was clicked from, so
+  // modal prev/next can navigate within that list. It defaults to '__all'.
+  onSelect?: (articleId: string, sectionId: string) => void;
+  sectionId?: string;
 }
 
 // ── image-fallback palette, keyed by asset class ──
@@ -215,7 +218,7 @@ export function MacroBadge() {
 
 // ── component ──
 
-export default function NewsCard({ article, assetsById, assetClassById, onSelect }: NewsCardProps) {
+function NewsCard({ article, assetsById, assetClassById, onSelect, sectionId }: NewsCardProps) {
   const matched = article.matched_asset_ids ?? [];
   const visibleTickers = matched.slice(0, TICKER_PILL_LIMIT);
   const overflowCount = Math.max(0, matched.length - TICKER_PILL_LIMIT);
@@ -245,11 +248,11 @@ export default function NewsCard({ article, assetsById, assetClassById, onSelect
     <article
       tabIndex={0}
       role="button"
-      onClick={() => onSelect?.(article.id)}
+      onClick={() => onSelect?.(article.id, sectionId ?? '__all')}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          onSelect?.(article.id);
+          onSelect?.(article.id, sectionId ?? '__all');
         }
       }}
       className="group flex flex-col bg-[var(--color-surface)] border border-[var(--color-border)] cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--color-accent)] transition-colors duration-150 hover:border-[var(--color-border)]"
@@ -317,3 +320,8 @@ export default function NewsCard({ article, assetsById, assetClassById, onSelect
     </article>
   );
 }
+
+// Memoized so a feed re-render only re-renders cards whose props actually
+// changed. Callers must pass stable props: the article object, the symbol
+// and asset class maps, and onSelect. NewsFeed memoizes all of these.
+export default memo(NewsCard);

@@ -4,28 +4,48 @@
 //
 // Search input for the News Engine feed. Flat styling only: hairline
 // border that turns teal on focus, no gradients, no shadows, no glow.
+//
+// The typed text lives in this component. NewsFeed only receives the
+// debounced value (150ms after the last keystroke), so typing does not
+// re-render the feed or its cards. Clearing with the x button or Escape
+// empties the box and notifies NewsFeed immediately, with no debounce
+// delay. NewsFeed resets this component by remounting it (key change)
+// when Clear filters is used, which also cancels any pending debounce.
 
-import type { RefObject } from 'react';
+import { memo, useEffect, useRef, useState, type RefObject } from 'react';
 import { Search, X } from 'lucide-react';
 
 const INPUT_ID = 'news-search-input';
 const PLACEHOLDER = 'Search headlines, tickers, sources and analysis';
+const DEBOUNCE_MS = 150;
 
 interface NewsSearchBarProps {
-  value: string;
-  onChange: (value: string) => void;
-  onClear: () => void;
+  // Called with the debounced search text, and immediately with '' on clear.
+  onQueryChange: (value: string) => void;
   inputRef: RefObject<HTMLInputElement | null>;
 }
 
-export default function NewsSearchBar({
-  value,
-  onChange,
-  onClear,
-  inputRef,
-}: NewsSearchBarProps) {
+function NewsSearchBar({ onQueryChange, inputRef }: NewsSearchBarProps) {
+  const [value, setValue] = useState('');
+  // Last value already sent to NewsFeed, so the effect below does not
+  // re-send a value that an immediate clear already delivered.
+  const lastSentRef = useRef('');
+
+  useEffect(() => {
+    if (value === lastSentRef.current) return;
+    const timer = setTimeout(() => {
+      lastSentRef.current = value;
+      onQueryChange(value);
+    }, DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [value, onQueryChange]);
+
   const handleClear = () => {
-    onClear();
+    setValue('');
+    if (lastSentRef.current !== '') {
+      lastSentRef.current = '';
+      onQueryChange('');
+    }
     inputRef.current?.focus();
   };
 
@@ -48,7 +68,7 @@ export default function NewsSearchBar({
         autoComplete="off"
         spellCheck={false}
         enterKeyHint="search"
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => setValue(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Escape') {
             e.preventDefault();
@@ -77,3 +97,5 @@ export default function NewsSearchBar({
     </div>
   );
 }
+
+export default memo(NewsSearchBar);
