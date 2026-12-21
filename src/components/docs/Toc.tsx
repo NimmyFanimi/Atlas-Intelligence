@@ -16,16 +16,27 @@ export default function Toc({ items, containerId }: TocProps) {
   const [activeIdx, setActiveIdx] = useState(0);
   const trackRef = useRef<HTMLDivElement>(null);
   const indicatorRef = useRef<HTMLDivElement>(null);
+  const clickedRef = useRef<{ idx: number; target: number; arrived: boolean } | null>(null);
 
   // Offset must clear the teal "Case study" / module pill above each heading:
   // pill ~21px (11px text + 3px*2 padding + line-height) + mb-3 (12px) + 16px buffer ≈ 49px, rounded to 56
   const SCROLL_OFFSET = 56;
 
-  function scrollToSection(id: string) {
+  function scrollToSection(id: string, idx: number) {
     const el = document.getElementById(id);
     const container = document.getElementById(containerId);
     if (!el || !container) return;
-    container.scrollTo({ top: (el as HTMLElement).offsetTop - SCROLL_OFFSET, behavior: 'smooth' });
+    const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+    const target = Math.min(Math.max((el as HTMLElement).offsetTop - SCROLL_OFFSET, 0), maxScroll);
+    const lock = { idx, target, arrived: false };
+    clickedRef.current = lock;
+    setActiveIdx(idx);
+    container.scrollTo({ top: target, behavior: 'smooth' });
+    window.setTimeout(() => {
+      if (clickedRef.current === lock && !lock.arrived) {
+        clickedRef.current = null;
+      }
+    }, 900);
   }
 
   useEffect(() => {
@@ -39,23 +50,50 @@ export default function Toc({ items, containerId }: TocProps) {
       if (!cont) return;
       const containerRect = cont.getBoundingClientRect();
       // Must use getBoundingClientRect for both detection and positioning, not offsetTop
-      const atBottom = cont.scrollTop + cont.clientHeight >= cont.scrollHeight - 4;
+      const scrollTop = cont.scrollTop;
 
-      let idx = 0;
-      if (atBottom) {
-        idx = sectionIds.length - 1;
-      } else {
-        let bestDist = -Infinity;
+      // A clicked entry stays highlighted until the scroll settles at its
+      // target, and releases once the user scrolls away from that target.
+      let idx = -1;
+      const lock = clickedRef.current;
+      if (lock) {
+        if (Math.abs(scrollTop - lock.target) <= 4) lock.arrived = true;
+        if (!lock.arrived || Math.abs(scrollTop - lock.target) <= 8) {
+          idx = lock.idx;
+        } else {
+          clickedRef.current = null;
+        }
+      }
+
+      if (idx < 0) {
+        const maxScroll = Math.max(0, cont.scrollHeight - cont.clientHeight);
+        // Scroll position at which each section top reaches the 80px
+        // trigger line. Sections that would only reach it after maximum
+        // scroll never highlight under the threshold rule alone, so they
+        // are spread evenly over the final stretch of scroll travel
+        // instead, in order. Sections that do reach the line keep their
+        // exact current activation points.
+        const activations = sectionIds.map((id) => {
+          const el = document.getElementById(id);
+          if (!el) return Infinity;
+          const top = el.getBoundingClientRect().top - containerRect.top + scrollTop;
+          return top - 80;
+        });
+        const skipped = activations
+          .map((activation, i) => (i > 0 && activation > maxScroll ? i : -1))
+          .filter((i) => i >= 0);
+        if (skipped.length > 0) {
+          const reached = activations.filter((a) => a <= maxScroll);
+          const lastReached = reached.length > 0 ? Math.max(...reached) : 0;
+          const windowStart = Math.max(lastReached, maxScroll - 240);
+          skipped.forEach((sectionIdx, position) => {
+            activations[sectionIdx] =
+              windowStart + (maxScroll - windowStart) * ((position + 1) / skipped.length);
+          });
+        }
+        idx = 0;
         for (let i = 0; i < sectionIds.length; i++) {
-          const el = document.getElementById(sectionIds[i]);
-          if (!el) continue;
-          const rect = el.getBoundingClientRect();
-          const relativeTop = rect.top - containerRect.top;
-          // Threshold mirrors mockup: 80px
-          if (relativeTop <= 80 && relativeTop > bestDist) {
-            bestDist = relativeTop;
-            idx = i;
-          }
+          if (scrollTop >= activations[i]) idx = i;
         }
       }
 
@@ -117,7 +155,7 @@ export default function Toc({ items, containerId }: TocProps) {
               key={item.id}
               data-toc-item
               data-target={item.id}
-              onClick={() => scrollToSection(item.id)}
+              onClick={() => scrollToSection(item.id, i)}
               className={`toc-item text-[13px] leading-[1.4] py-[5px] cursor-pointer transition-colors duration-150 outline-none focus:outline-none focus-visible:outline-none ring-0 ${i === activeIdx ? 'text-[var(--text-primary)] font-medium active' : 'text-[var(--text-muted)] hover:text-[var(--text-secondary)]'}`}
             >
               {item.label}
