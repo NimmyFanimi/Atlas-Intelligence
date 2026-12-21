@@ -31,6 +31,7 @@ const NAV: NavItem[] = [
       { label: 'Commodities', id: 'sec-commodities' },
     ],
   },
+  { label: 'News Engine V2', href: '/docs/news-engine' },
   {
     label: 'Data Integrity',
     href: '/docs/data-integrity',

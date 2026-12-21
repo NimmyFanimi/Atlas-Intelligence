@@ -62,6 +62,13 @@ export default function ModulesPage() {
             FX, pink rates, coral commodities, grey macro) so a null image still hints at the story type.
           </p>
           <p className="text-[var(--text-secondary)] max-w-[620px] mb-3 leading-7">
+            The feed can be filtered by category and searched. See{' '}
+            <Link href="/docs/news-engine" className="text-[var(--teal-light)] underline underline-offset-4 hover:text-[var(--teal-light)] transition-colors">
+              News Engine V2
+            </Link>{' '}
+            for how it works.
+          </p>
+          <p className="text-[var(--text-secondary)] max-w-[620px] mb-3 leading-7">
             Each article&apos;s sentiment is shown as a needle-and-arc gauge called the Sentimeter, on a fixed scale from -1 to +1. A reading near +1 signals a strongly positive or bullish framing, near -1 signals strongly negative or bearish, and a reading near zero signals neutral or mixed sentiment.
           </p>
           <p className="text-[var(--text-secondary)] max-w-[620px] mb-3 leading-7">
