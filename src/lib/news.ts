@@ -1,5 +1,6 @@
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { withSupabaseRetry } from '@/lib/supabase/with-retry';
+import { fetchAllBatches } from '@/lib/news-batches';
 import type { NewsArticle, NewsAiAnalysis } from '@/components/news/NewsCard';
 
 export interface NewsFeedData {
@@ -55,15 +56,23 @@ export async function getNewsFeed(): Promise<NewsFeedData> {
           .select('id, symbol, finnhub_symbol, asset_class')
           .abortSignal(signal)
       ),
-      withSupabaseRetry('news:articles', (signal) =>
-        supabaseAdmin
-          .from('news_articles')
-          .select(
-            'id, marketaux_uuid, title, description, url, source, published_at, sentiment_score, matched_asset_ids, is_macro, ai_analysis, ai_model_used, image_url'
-          )
-          .order('published_at', { ascending: false })
-          .abortSignal(signal)
-      ),
+      fetchAllBatches<NewsRow>(async (from, to) => {
+        const result = await withSupabaseRetry('news:articles', (signal) =>
+          supabaseAdmin
+            .from('news_articles')
+            .select(
+              'id, marketaux_uuid, title, description, url, source, published_at, sentiment_score, matched_asset_ids, is_macro, ai_analysis, ai_model_used, image_url'
+            )
+            .order('published_at', { ascending: false })
+            .order('id', { ascending: false })
+            .range(from, to)
+            .abortSignal(signal)
+        );
+        if (result.error) {
+          return { data: null, error: { message: result.error.message } };
+        }
+        return { data: (result.data ?? []) as NewsRow[], error: null };
+      }),
     ]);
 
   if (assetsError) {
