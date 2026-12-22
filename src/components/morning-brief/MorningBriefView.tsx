@@ -217,9 +217,8 @@ export default function MorningBriefView({
       </div>
 
       {/* Footnote */}
-      <div className="mt-6 font-mono text-[11px] text-[var(--color-secondary)]/60 flex items-center gap-2">
+      <div className="mt-6 font-mono text-[11px] text-[var(--color-secondary)]/60 flex flex-col items-start gap-1">
         <span>Cached daily</span>
-        <span className="w-[3px] h-[3px] rounded-full bg-[var(--color-secondary)]" />
         <span>
           Next brief expected tomorrow morning (UTC). If delayed, it retries into the early afternoon.
         </span>
