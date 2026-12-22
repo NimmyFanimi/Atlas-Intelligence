@@ -31,7 +31,13 @@ interface MorningBriefViewProps {
   referenceDate: string;
 }
 
-const CUTOFF_TIME = '06:00';
+function formatGeneratedTime(timestamp: string): string | null {
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return null;
+  const hours = String(date.getUTCHours()).padStart(2, '0');
+  const minutes = String(date.getUTCMinutes()).padStart(2, '0');
+  return `${hours}:${minutes}`;
+}
 
 function formatBriefDate(dateStr: string) {
   const date = new Date(`${dateStr}T00:00:00Z`);
@@ -122,6 +128,7 @@ export default function MorningBriefView({
     : [];
   const gainers = brief?.movers_data?.gainers ?? [];
   const losers = brief?.movers_data?.losers ?? [];
+  const generatedTime = brief ? formatGeneratedTime(brief.generated_at) : null;
 
   return (
     <div className="p-9 max-w-[720px] mx-auto">
@@ -140,7 +147,11 @@ export default function MorningBriefView({
             <span className="inline-block w-1.5 h-1.5 rounded-full bg-[var(--color-accent)] mr-1.5 align-middle" />
             Prepared by Atlas
           </div>
-          <div className="text-[var(--color-secondary)]/60">Data cutoff {CUTOFF_TIME} UTC</div>
+          {generatedTime ? (
+            <div className="text-[var(--color-secondary)]/60">
+              Generated {generatedTime} UTC
+            </div>
+          ) : null}
         </div>
       </div>
 
@@ -206,10 +217,11 @@ export default function MorningBriefView({
       </div>
 
       {/* Footnote */}
-      <div className="mt-6 font-mono text-[11px] text-[var(--color-secondary)]/60 flex items-center gap-2">
+      <div className="mt-6 font-mono text-[11px] text-[var(--color-secondary)]/60 flex flex-col items-start gap-1">
         <span>Cached daily</span>
-        <span className="w-[3px] h-[3px] rounded-full bg-[var(--color-secondary)]" />
-        <span>Next refresh {CUTOFF_TIME} UTC tomorrow</span>
+        <span>
+          Next brief expected tomorrow morning (UTC). If delayed, it retries into the early afternoon.
+        </span>
       </div>
     </div>
   );

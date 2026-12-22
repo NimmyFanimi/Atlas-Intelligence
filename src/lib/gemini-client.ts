@@ -132,7 +132,9 @@ export async function callGeminiWithRetry(
     maxAttempts?: number;
     retryDelaysMs?: number[];
     apiKey?: string;
-    fallbackApiKey?: string;
+    // Explicit null disables the fallback key entirely (no env lookup).
+    // Undefined keeps the default: GEMINI_API_KEY_FALLBACK from env.
+    fallbackApiKey?: string | null;
     // Called before every HTTP attempt with which key the attempt uses.
     // News Engine passes a budget-logging callback; Morning Brief omits it.
     onRequestAttempt?: (key: 'primary' | 'fallback') => void | Promise<void>;
@@ -159,7 +161,10 @@ export async function callGeminiWithRetry(
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY is not set');
   }
-  const fallbackApiKey = options?.fallbackApiKey ?? process.env.GEMINI_API_KEY_FALLBACK;
+  const fallbackDisabled = options?.fallbackApiKey === null;
+  const fallbackApiKey = fallbackDisabled
+    ? null
+    : (options?.fallbackApiKey ?? process.env.GEMINI_API_KEY_FALLBACK);
 
   const url = buildGeminiUrl(apiKey);
   const fallbackUrl = fallbackApiKey ? buildGeminiUrl(fallbackApiKey) : null;
@@ -182,15 +187,20 @@ export async function callGeminiWithRetry(
     const isLastAttempt = attempt === maxAttempts;
 
     let res: Response;
+    // Created after onRequestAttempt, just before fetch, and stays live
+    // while the response body is read below.
+    let attemptSignal: AbortSignal | undefined;
     try {
       await options?.onRequestAttempt?.('primary');
+      attemptSignal =
+        options?.timeoutMs !== undefined
+          ? AbortSignal.timeout(options.timeoutMs)
+          : undefined;
       res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: requestBody,
-        ...(options?.timeoutMs !== undefined
-          ? { signal: AbortSignal.timeout(options.timeoutMs) }
-          : {}),
+        ...(attemptSignal ? { signal: attemptSignal } : {}),
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -226,7 +236,29 @@ export async function callGeminiWithRetry(
     }
 
     if (!res.ok) {
-      const body = await res.text();
+      let body: string;
+      try {
+        body = await res.text();
+      } catch (err) {
+        // Scoped to explicit fallback opt-out so other callers keep the
+        // exact previous behaviour (raw throw) on a mid-body timeout.
+        if (!fallbackDisabled || !attemptSignal?.aborted) {
+          throw err;
+        }
+        if (!isLastAttempt) {
+          const delayMs = retryDelaysMs[attempt - 1] ?? 0;
+          console.warn(
+            `callGeminiWithRetry: attempt ${attempt} timed out while reading error response body. Retrying in ${delayMs}ms...`
+          );
+          await new Promise((resolve) => setTimeout(resolve, delayMs));
+          continue;
+        }
+        const finalError = err instanceof Error ? err : new Error(String(err));
+        console.error(
+          `[gemini-client] exhausted retries after ${maxAttempts} attempts: ${finalError.message}`
+        );
+        throw finalError;
+      }
       // Persist real per-day exhaustion even when there is no fallback
       // key to switch to. Existing fallback and retry behaviour below is
       // unchanged; this hook only records the event.
@@ -264,7 +296,28 @@ export async function callGeminiWithRetry(
       throw error;
     }
 
-    const data = await res.json();
+    let data: Awaited<ReturnType<Response['json']>>;
+    try {
+      data = await res.json();
+    } catch (err) {
+      // Same scoped handling as the error-body read above.
+      if (!fallbackDisabled || !attemptSignal?.aborted) {
+        throw err;
+      }
+      if (!isLastAttempt) {
+        const delayMs = retryDelaysMs[attempt - 1] ?? 0;
+        console.warn(
+          `callGeminiWithRetry: attempt ${attempt} timed out while reading response body. Retrying in ${delayMs}ms...`
+        );
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        continue;
+      }
+      const finalError = err instanceof Error ? err : new Error(String(err));
+      console.error(
+        `[gemini-client] exhausted retries after ${maxAttempts} attempts: ${finalError.message}`
+      );
+      throw finalError;
+    }
     const finishReason: unknown = data?.candidates?.[0]?.finishReason;
     if (typeof finishReason === 'string') {
       await options?.onFinishReason?.(finishReason);
