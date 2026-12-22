@@ -185,7 +185,25 @@ export async function generateMorningBrief(): Promise<{
       throw new Error('GEMINI_API_KEY_MORNING_BRIEF is not set');
     }
 
-    const generated = await callGeminiWithRetry(prompt, { apiKey: morningBriefApiKey });
+    const geminiStartedAt = Date.now();
+    let generated: string;
+    try {
+      generated = await callGeminiWithRetry(prompt, {
+        apiKey: morningBriefApiKey,
+        timeoutMs: 22000,
+        maxAttempts: 2,
+        fallbackApiKey: null,
+      });
+      console.log(
+        `morning-brief-generation: Gemini step completed in ${Date.now() - geminiStartedAt}ms`
+      );
+    } catch (err) {
+      console.error(
+        `morning-brief-generation: Gemini step failed after ${Date.now() - geminiStartedAt}ms:`,
+        err instanceof Error ? err.message : String(err)
+      );
+      throw err;
+    }
     const content = `${generated}\n\n- Atlas`;
 
     const { error: upsertError } = await supabaseAdmin
