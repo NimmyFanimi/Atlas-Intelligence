@@ -1,6 +1,8 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 interface TocItem {
   id: string;
@@ -17,6 +19,7 @@ export default function Toc({ items, containerId }: TocProps) {
   const trackRef = useRef<HTMLDivElement>(null);
   const indicatorRef = useRef<HTMLDivElement>(null);
   const clickedRef = useRef<{ idx: number; target: number; arrived: boolean } | null>(null);
+  const itemsRef = useRef<HTMLDivElement>(null);
 
   // Offset must clear the teal "Case study" / module pill above each heading:
   // pill ~21px (11px text + 3px*2 padding + line-height) + mb-3 (12px) + 16px buffer ≈ 49px, rounded to 56
@@ -98,19 +101,6 @@ export default function Toc({ items, containerId }: TocProps) {
       }
 
       setActiveIdx(idx);
-
-      // Indicator positioning: compare active TOC item rect against .toc-track rect
-      // NOT activeItem.offsetTop (siblings, not parent/child)
-      const tocItems = document.querySelectorAll<HTMLElement>('[data-toc-item]');
-      const activeItem = tocItems[idx] as HTMLElement | undefined;
-      const track = trackRef.current;
-      const indicator = indicatorRef.current;
-      if (activeItem && track && indicator) {
-        const trackRect = track.getBoundingClientRect();
-        const itemRect = activeItem.getBoundingClientRect();
-        indicator.style.top = itemRect.top - trackRect.top + 'px';
-        indicator.style.height = itemRect.height + 'px';
-      }
     }
 
     const onScroll = () => updateIndicator();
@@ -133,9 +123,23 @@ export default function Toc({ items, containerId }: TocProps) {
     };
   }, [containerId, items]);
 
-  // Also update indicator when activeIdx changes (in case layout shifted without scroll)
-  useEffect(() => {
-    // handled inside scroll effect's updateIndicator; this ensures indicator syncs on mount
+  // Position the indicator from the same activeIdx state that drives the
+  // text highlight, in a layout effect so both land in the same frame.
+  // Item rects are measured against the track rect (siblings, not
+  // parent/child, so offsetTop does not apply).
+  useIsomorphicLayoutEffect(() => {
+    const itemsContainer = itemsRef.current;
+    const track = trackRef.current;
+    const indicator = indicatorRef.current;
+    if (!itemsContainer || !track || !indicator) return;
+    const activeItem = itemsContainer.querySelectorAll<HTMLElement>('[data-toc-item]')[
+      activeIdx
+    ] as HTMLElement | undefined;
+    if (!activeItem) return;
+    const trackRect = track.getBoundingClientRect();
+    const itemRect = activeItem.getBoundingClientRect();
+    indicator.style.top = itemRect.top - trackRect.top + 'px';
+    indicator.style.height = itemRect.height + 'px';
   }, [activeIdx]);
 
   return (
@@ -145,11 +149,11 @@ export default function Toc({ items, containerId }: TocProps) {
           <div
             ref={indicatorRef}
             id="toc-indicator"
-            className="toc-indicator absolute left-0 w-[2px] bg-[var(--teal)] rounded-[2px] transition-[top,height] duration-[250ms]"
+            className="toc-indicator absolute left-0 w-[2px] bg-[var(--teal)] rounded-[2px]"
             style={{ top: 0, height: 0 } as React.CSSProperties}
           />
         </div>
-        <div id="toc-items" className="toc-items flex flex-col gap-[2px]">
+        <div ref={itemsRef} id="toc-items" className="toc-items flex flex-col gap-[2px]">
           {items.map((item, i) => (
             <div
               key={item.id}
