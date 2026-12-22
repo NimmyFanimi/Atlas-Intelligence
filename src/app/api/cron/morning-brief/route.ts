@@ -15,6 +15,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { timingSafeEqual } from 'crypto';
 import { generateMorningBrief } from '@/lib/morning-brief-generation';
+import { supabaseAdmin } from '@/lib/supabase/admin';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60; // seconds; generous headroom for the fetch
@@ -53,6 +54,39 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
+  // Skip if today's UTC brief already exists. If the lookup itself fails,
+  // log it and fall through to generation as normal.
+  const todayUtc = new Date().toISOString().slice(0, 10);
+  try {
+    const { data: existingBrief, error: existingBriefError } = await supabaseAdmin
+      .from('morning_briefs')
+      .select('brief_date')
+      .eq('brief_date', todayUtc)
+      .maybeSingle();
+
+    if (existingBriefError) {
+      console.error(
+        'morning-brief: existing-brief check failed, generating as normal:',
+        existingBriefError.message
+      );
+    } else if (existingBrief) {
+      console.log(`morning-brief: skipped, brief already exists for ${todayUtc}`);
+      return NextResponse.json(
+        {
+          skipped: true,
+          briefDate: todayUtc,
+          reason: 'Morning brief already exists for today',
+        },
+        { status: 200 }
+      );
+    }
+  } catch (err) {
+    console.error(
+      'morning-brief: existing-brief check threw, generating as normal:',
+      err
+    );
+  }
+
   const startedAt = Date.now();
 
   let briefResult: {
@@ -75,8 +109,11 @@ export async function GET(request: NextRequest) {
 
   const durationMs = Date.now() - startedAt;
 
-  return NextResponse.json({
-    ...briefResult,
-    durationMs,
-  });
+  return NextResponse.json(
+    {
+      ...briefResult,
+      durationMs,
+    },
+    { status: briefResult.success ? 200 : 500 }
+  );
 }
