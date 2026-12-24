@@ -18,7 +18,7 @@ import { generateMorningBrief } from '@/lib/morning-brief-generation';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 
 export const dynamic = 'force-dynamic';
-export const maxDuration = 60; // seconds; generous headroom for the fetch
+export const maxDuration = 120; // seconds; generous headroom for the fetch
   // and generation of the daily brief
 
 function isAuthorized(request: NextRequest): boolean {

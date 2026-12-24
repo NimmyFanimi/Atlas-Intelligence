@@ -204,6 +204,16 @@ export async function generateMorningBrief(): Promise<{
       );
       throw err;
     }
+    if (!generated.trim()) {
+      console.error(
+        'morning-brief-generation: Gemini returned empty text, not saving brief'
+      );
+      return {
+        success: false,
+        briefDate,
+        error: 'Gemini returned empty text',
+      };
+    }
     const content = `${generated}\n\n- Atlas`;
 
     const { error: upsertError } = await supabaseAdmin
@@ -219,6 +229,9 @@ export async function generateMorningBrief(): Promise<{
       );
 
     if (upsertError) {
+      console.error(
+        `morning-brief: failed to save morning brief: ${upsertError.message} (code: ${upsertError.code}, details: ${upsertError.details})`
+      );
       return {
         success: false,
         briefDate,
