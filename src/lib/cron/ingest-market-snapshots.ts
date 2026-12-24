@@ -74,6 +74,32 @@ async function metalsDevAlreadyFetchedToday(): Promise<boolean> {
 }
 
 /**
+ * Checks whether an EIA snapshot for the given asset already exists within
+ * the last 6 hours. Avoids redundant EIA calls on sub-6-hour cron runs.
+ * Scoped to metadata source 'eia' so Finnhub rows for the same asset do not
+ * suppress a real EIA fetch.
+ */
+async function eiaAlreadyFetchedRecently(assetId: string): Promise<boolean> {
+  const sixHoursAgo = new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString();
+
+  const { data, error } = await supabaseAdmin
+    .from('market_snapshots')
+    .select('id')
+    .eq('asset_id', assetId)
+    .eq('metadata->>source', 'eia')
+    .gte('timestamp', sixHoursAgo)
+    .limit(1)
+    .single();
+
+  if (error && error.code !== 'PGRST116') {
+    // PGRST116 = "no rows found", which is expected if not yet fetched recently
+    throw new Error(`Failed to check existing EIA snapshot: ${error.message}`);
+  }
+
+  return data !== null;
+}
+
+/**
  * Computes change_abs / change_pct for sources (EIA, Metals.dev) that only
  * return an absolute price, never a change figure.
  *
@@ -147,7 +173,7 @@ async function computeAbsPriceChange(
 /**
  * Ingests a single snapshot for each asset in the watchlist:
  * - COPPER / GOLD             → hit Metals.dev /latest (real spot prices)
- * - Assets with an eia_series_id → hit EIA v2 (real commodity spot prices)
+ * - Assets with an eia_series_id → hit EIA v2 (real commodity spot prices, skipped if already fetched in last 6 hours)
  * - Assets with a finnhub_symbol → hit Finnhub /quote
  * - Assets with a fred_series_id  → hit FRED (skipped if already fetched today)
  *
@@ -254,6 +280,13 @@ export async function ingestMarketSnapshots(): Promise<IngestResult[]> {
     // ── EIA path ─────────────────────────────────────────────────────────────
     } else if (asset.eia_series_id) {
       try {
+        const alreadyFetched = await eiaAlreadyFetchedRecently(asset.id);
+
+        if (alreadyFetched) {
+          results.push({ symbol: asset.symbol, status: 'skipped', message: 'EIA already fetched in last 6 hours' });
+          continue;
+        }
+
         const spot = await fetchEIAPrice(asset.eia_series_id);
 
         const { change_abs, change_pct } = await computeAbsPriceChange(asset.id, spot.value, 'eia');
