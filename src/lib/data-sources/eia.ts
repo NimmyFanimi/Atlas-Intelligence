@@ -28,7 +28,7 @@ const EIA_ROUTES: Record<string, string> = {
 };
 
 export async function fetchEIAPrice(seriesId: string): Promise<EIAResult> {
-  const apiKey = process.env.EIA_API_KEY;
+  const apiKey = process.env.EIA_API_KEY?.trim();
   if (!apiKey) throw new Error('EIA_API_KEY is not set');
 
   // v2 facets use the short code (e.g. RWTC, RNGWHHD), not the full v1 series ID
@@ -51,6 +51,9 @@ export async function fetchEIAPrice(seriesId: string): Promise<EIAResult> {
   const res = await fetch(url, { cache: 'no-store' });
 
   if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    const redactedBody = body.replaceAll(apiKey, '[REDACTED]').slice(0, 500);
+    console.error(`EIA error body [${seriesId}] HTTP ${res.status}: ${redactedBody}`);
     throw new Error(`EIA [${seriesId}] failed: HTTP ${res.status}`);
   }
 
