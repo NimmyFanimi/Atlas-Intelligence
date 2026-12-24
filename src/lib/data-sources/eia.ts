@@ -48,7 +48,13 @@ export async function fetchEIAPrice(seriesId: string): Promise<EIAResult> {
 
   const url = `https://api.eia.gov/v2/${route}/data/?api_key=${apiKey}&frequency=daily&data[0]=value&facets[series][]=${encodeURIComponent(facet)}&sort[0][column]=period&sort[0][direction]=desc&length=1`;
 
-  const res = await fetch(url, { cache: 'no-store' });
+  const res = await fetch(url, {
+    cache: 'no-store',
+    headers: {
+      'User-Agent': 'AtlasIntelligence/1.0 (+https://atlas-intelligence-six.vercel.app)',
+      'Accept': 'application/json',
+    },
+  });
 
   if (!res.ok) {
     const body = await res.text().catch(() => '');
