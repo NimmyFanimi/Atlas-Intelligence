@@ -2,6 +2,7 @@ import { supabaseAdmin } from '@/lib/supabase/admin';
 import { getMarketsDashboard } from '@/lib/data/markets';
 import type { AssetWithSnapshot } from '@/lib/data/markets';
 import { callGeminiWithRetry } from '@/lib/gemini-client';
+import type { CronRunLogger } from '@/lib/cron-logger';
 
 const GEMINI_MODEL = 'gemini-3.6-flash';
 const NEWS_WINDOW_HOURS = 24;
@@ -186,7 +187,7 @@ ${calendarLines}
 Write the briefing now.`;
 }
 
-export async function generateMorningBrief(): Promise<{
+export async function generateMorningBrief(logger?: CronRunLogger): Promise<{
   success: boolean;
   briefDate: string;
   error?: string;
@@ -200,22 +201,66 @@ export async function generateMorningBrief(): Promise<{
     .slice(0, 10);
 
   try {
+    const dashboardStartedAt = Date.now();
     const dashboard = await getMarketsDashboard();
     const movers = deriveMovers(dashboard.assets);
+    logger?.event('data-source', 'ok', 'dashboard-movers', {
+      durationMs: Date.now() - dashboardStartedAt,
+      data: {
+        assetCount: dashboard.assets.length,
+        gainers: movers.gainers.map((m) => ({
+          symbol: m.symbol,
+          change_pct: m.change_pct,
+        })),
+        losers: movers.losers.map((m) => ({
+          symbol: m.symbol,
+          change_pct: m.change_pct,
+        })),
+      },
+    });
     const news = await fetchRecentMacroNews();
+    logger?.event('data-source', news.length > 0 ? 'ok' : 'warn', 'macro-news', {
+      message: news.length === 0 ? 'No macro news in the past 24 hours' : undefined,
+      data: {
+        count: news.length,
+        windowHours: NEWS_WINDOW_HOURS,
+        maxArticles: MAX_NEWS_ARTICLES,
+      },
+    });
     const calendarEvents = await fetchUpcomingCalendarEvents(
       briefDate,
       windowEndDate
+    );
+    logger?.event(
+      'data-source',
+      calendarEvents.length > 0 ? 'ok' : 'warn',
+      'upcoming-calendar',
+      {
+        message:
+          calendarEvents.length === 0
+            ? 'No calendar events in the next 3 days'
+            : undefined,
+        data: {
+          count: calendarEvents.length,
+          lookaheadDays: CALENDAR_LOOKAHEAD_DAYS,
+          from: briefDate,
+          to: windowEndDate,
+        },
+      },
     );
 
     const prompt = buildMorningBriefPrompt({ movers, news, calendarEvents });
 
     const morningBriefApiKey = process.env.GEMINI_API_KEY_MORNING_BRIEF;
     if (!morningBriefApiKey) {
+      logger?.event('ai', 'error', 'gemini-key-missing', {
+        message: 'GEMINI_API_KEY_MORNING_BRIEF is not set',
+      });
       throw new Error('GEMINI_API_KEY_MORNING_BRIEF is not set');
     }
 
     const geminiStartedAt = Date.now();
+    let finishReason: string | undefined;
     let generated: string;
     try {
       generated = await callGeminiWithRetry(prompt, {
@@ -223,18 +268,47 @@ export async function generateMorningBrief(): Promise<{
         timeoutMs: 22000,
         maxAttempts: 2,
         fallbackApiKey: null,
+        onFinishReason: (reason) => {
+          finishReason = reason;
+        },
       });
+      const geminiDurationMs = Date.now() - geminiStartedAt;
       console.log(
-        `morning-brief-generation: Gemini step completed in ${Date.now() - geminiStartedAt}ms`
+        `morning-brief-generation: Gemini step completed in ${geminiDurationMs}ms`
       );
+      logger?.event('ai', 'ok', 'gemini-generate', {
+        durationMs: geminiDurationMs,
+        data: {
+          model: GEMINI_MODEL,
+          finishReason: finishReason ?? 'unknown',
+          responseChars: generated.trim().length,
+        },
+      });
     } catch (err) {
+      const geminiErrorMessage =
+        err instanceof Error ? err.message : String(err);
+      logger?.event('ai', 'error', 'gemini-generate', {
+        message: geminiErrorMessage,
+        durationMs: Date.now() - geminiStartedAt,
+        data: {
+          model: GEMINI_MODEL,
+          finishReason: finishReason ?? 'unknown',
+        },
+      });
       console.error(
         `morning-brief-generation: Gemini step failed after ${Date.now() - geminiStartedAt}ms:`,
-        err instanceof Error ? err.message : String(err)
+        geminiErrorMessage
       );
       throw err;
     }
     if (!generated.trim()) {
+      logger?.event('ai', 'error', 'gemini-empty-response', {
+        durationMs: Date.now() - geminiStartedAt,
+        data: {
+          model: GEMINI_MODEL,
+          finishReason: finishReason ?? 'unknown',
+        },
+      });
       console.error(
         'morning-brief-generation: Gemini returned empty text, not saving brief'
       );
@@ -246,6 +320,7 @@ export async function generateMorningBrief(): Promise<{
     }
     const content = `${generated}\n\n- Atlas`;
 
+    const upsertStartedAt = Date.now();
     const { error: upsertError } = await supabaseAdmin
       .from('morning_briefs')
       .upsert(
@@ -259,6 +334,11 @@ export async function generateMorningBrief(): Promise<{
       );
 
     if (upsertError) {
+      logger?.event('database', 'error', 'morning-brief-upsert', {
+        message: upsertError.message,
+        durationMs: Date.now() - upsertStartedAt,
+        data: { briefDate, model: GEMINI_MODEL, code: upsertError.code },
+      });
       console.error(
         `morning-brief: failed to save morning brief: ${upsertError.message} (code: ${upsertError.code}, details: ${upsertError.details})`
       );
@@ -269,9 +349,14 @@ export async function generateMorningBrief(): Promise<{
       };
     }
 
+    logger?.event('database', 'ok', 'morning-brief-upsert', {
+      durationMs: Date.now() - upsertStartedAt,
+      data: { briefDate, model: GEMINI_MODEL },
+    });
     return { success: true, briefDate };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
+    logger?.event('decision', 'error', 'generation-failed', { message });
     console.error('morning-brief-generation: failed to generate brief:', message);
     return { success: false, briefDate, error: message };
   }
