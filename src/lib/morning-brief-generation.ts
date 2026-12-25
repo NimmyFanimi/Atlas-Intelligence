@@ -39,6 +39,33 @@ interface MorningBriefContext {
   calendarEvents: CalendarEventBrief[];
 }
 
+// Period covered by each asset's stored change_pct, by symbol. Mirrors the
+// ingestion routing in src/lib/cron/ingest-market-snapshots.ts: EIA assets use
+// the most recent distinct EIA price as a weekly change, Metals.dev assets use
+// the most recent distinct daily price, and Finnhub assets store the provider
+// change against previous close. FRED assets store change_pct as null, so they
+// are skipped in deriveMovers below and need no entry here.
+const CHANGE_PCT_PERIOD_BY_SYMBOL: Record<string, string> = {
+  WTI: 'week on week',
+  BRENT: 'week on week',
+  NATGAS: 'week on week',
+  GOLD: 'day on day',
+  COPPER: 'day on day',
+  SPX: 'vs previous close',
+  NDX: 'vs previous close',
+  DJI: 'vs previous close',
+  FTSE: 'vs previous close',
+  STOXX50: 'vs previous close',
+  EURUSD: 'vs previous close',
+  GBPUSD: 'vs previous close',
+  USDJPY: 'vs previous close',
+  DXY: 'vs previous close',
+};
+
+function getChangePctPeriodLabel(symbol: string): string {
+  return CHANGE_PCT_PERIOD_BY_SYMBOL[symbol] ?? 'period not specified';
+}
+
 function deriveMovers(assets: AssetWithSnapshot[]): MoversData {
   const movers: MoverData[] = [];
   for (const asset of assets) {
@@ -97,11 +124,13 @@ function buildMorningBriefPrompt(context: MorningBriefContext): string {
   const moversLines = [
     'Top gainers:',
     ...context.movers.gainers.map(
-      (m) => `- ${m.symbol} (${m.name}): ${m.change_pct.toFixed(2)}%`
+      (m) =>
+        `- ${m.symbol} (${m.name}): ${m.change_pct.toFixed(2)}% (${getChangePctPeriodLabel(m.symbol)})`
     ),
     'Top losers:',
     ...context.movers.losers.map(
-      (m) => `- ${m.symbol} (${m.name}): ${m.change_pct.toFixed(2)}%`
+      (m) =>
+        `- ${m.symbol} (${m.name}): ${m.change_pct.toFixed(2)}% (${getChangePctPeriodLabel(m.symbol)})`
     ),
   ].join('\n');
 
@@ -141,6 +170,7 @@ Output must be plain prose only and contain no markdown syntax of any kind: no b
 
 Requirements:
 - Reference the provided top movers naturally in the narrative.
+- CRITICALLY: Every mover figure is labelled with the period it covers. Always state that period when referencing a figure that is labelled week on week. Never describe a week on week figure as today's move or this morning's move. Do not rank or compare week on week figures against day on day or vs previous close figures as if they cover the same period.
 - Reference the provided recent macro news if relevant.
 - CRITICALLY: only mention upcoming economic calendar events if the provided calendar event list is non-empty. If it is empty, do not reference "today's calendar" and do not invent any economic events; simply omit any calendar-related commentary entirely.
 - Do not fabricate any data not provided in the context below.
