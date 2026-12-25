@@ -172,6 +172,54 @@ CREATE TABLE IF NOT EXISTS gemini_usage_log (
 
 ALTER TABLE gemini_usage_log ENABLE ROW LEVEL SECURITY;
 
+-- 5.8 Create cron_runs and cron_run_events tables (permanent cron log)
+-- One row per cron run in cron_runs, plus one row per step in
+-- cron_run_events, grouped by section: 'data-source', 'ai', 'database',
+-- 'decision'. Written only by the service-role client from cron routes,
+-- so RLS is enabled with no policies on purpose (same pattern as
+-- gemini_usage_log above): the browser must never read these tables.
+-- Events cascade from their run so retention cleanup is a single delete
+-- on cron_runs.
+CREATE TABLE IF NOT EXISTS cron_runs (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  job text NOT NULL CHECK (job IN ('morning-brief','news-ingest','news-analyze-backlog','market-snapshot','calendar-ingest')),
+  source text NOT NULL DEFAULT 'unknown' CHECK (source IN ('vercel-cron','github-actions','cron-job.org','manual','unknown')),
+  status text NOT NULL DEFAULT 'running' CHECK (status IN ('success','partial','failed','skipped','running')),
+  environment text NOT NULL DEFAULT 'unknown',
+  git_commit text,
+  git_branch text,
+  started_at timestamptz NOT NULL DEFAULT now(),
+  finished_at timestamptz,
+  duration_ms integer,
+  summary jsonb NOT NULL DEFAULT '{}'::jsonb,
+  error_summary text,
+  CHECK (finished_at IS NULL OR finished_at >= started_at)
+);
+
+CREATE INDEX IF NOT EXISTS idx_cron_runs_job_started ON cron_runs (job, started_at DESC);
+CREATE INDEX IF NOT EXISTS idx_cron_runs_status_started ON cron_runs (status, started_at DESC);
+CREATE INDEX IF NOT EXISTS idx_cron_runs_cleanup ON cron_runs (status, finished_at);
+CREATE INDEX IF NOT EXISTS idx_cron_runs_running ON cron_runs (started_at) WHERE status = 'running';
+
+ALTER TABLE cron_runs ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE IF NOT EXISTS cron_run_events (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  run_id uuid NOT NULL REFERENCES cron_runs(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  section text NOT NULL CHECK (section IN ('data-source','ai','database','decision')),
+  status text NOT NULL DEFAULT 'ok' CHECK (status IN ('ok','info','warn','error','skipped')),
+  step text NOT NULL,
+  message text,
+  duration_ms integer,
+  data jsonb NOT NULL DEFAULT '{}'::jsonb
+);
+
+CREATE INDEX IF NOT EXISTS idx_cron_run_events_run ON cron_run_events (run_id, id);
+CREATE INDEX IF NOT EXISTS idx_cron_run_events_section_time ON cron_run_events (section, created_at DESC);
+
+ALTER TABLE cron_run_events ENABLE ROW LEVEL SECURITY;
+
 -- 6. Pre-Seed Data for the 16-Asset Watchlist
 INSERT INTO assets (symbol, name, asset_class, finnhub_symbol, fred_series_id, eia_series_id) VALUES
 -- Indices (Using liquid US ETF Proxies for live quotes)
